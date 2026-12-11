@@ -7,6 +7,11 @@
 обхожда страниците с резултати на dela.bg и сваля текста на всеки акт с дата преди "before"
 (по-новите се взимат от ЕПЕП в другите хранилища).
 
+Преди опашката: празните актове от ЕПЕП (0 байта или само скрипт), записани в state/empty.txt
+на хранилищата в EMPTY_REPOS, плюс old_empty.txt (записаните преди 11.12.2026). Сваля ги от
+dela.bg/Acts/<номер на акта> в data/<съд>/<година>/ - същото име на съда като в основното хранилище.
+Липсващите в dela.bg се записват в state/fill_missing.txt и не се търсят пак.
+
 Една заявка на PAUSE секунди (3 по подразбиране). Данните: data/<court>/<година на акта>/.
 Докъде е стигнал: state/dela.json. Вече свалените: *.ids до данните.
 """
@@ -41,6 +46,11 @@ LAST_COMMIT = time.time()
 FAILS = 0
 STOP = False
 PAUSED_MIN = 0
+EMPTY_REPOS = ["court-archive", "court-archive-2", "court-archive-varna", "court-archive-sgs",
+               "court-archive-sofia", "court-archive-burgas", "court-archive-stzagora",
+               "court-archive-pazardzhik", "court-archive-yambol", "court-archive-ruse",
+               "court-archive-pleven", "court-archive-as-plovdiv", "court-archive-blagoevgrad"]
+RAW = "https://raw.githubusercontent.com/advokatplovdiv/{}/main/state/empty.txt"
 S = requests.Session()
 S.headers["User-Agent"] = "court-archive (github.com/advokatplovdiv)"
 
@@ -100,6 +110,9 @@ def get(url):
             if r.status_code == 200 and r.text:
                 FAILS = 0
                 return r.text
+            if r.status_code == 404:              # няма такава страница - не е отказ
+                FAILS = 0
+                return ""
             log(f"  {r.status_code} {url}")
             break
         except requests.RequestException as e:
@@ -335,10 +348,111 @@ def run_task(task):
     return True
 
 
+def build_old_empty():
+    """Еднократно: празните, записани като текст преди 11.12.2026 (HTML само със скрипта f5_cspm).
+    Клонира всяко хранилище (само последната версия), преглежда данните и записва old_empty.txt."""
+    import shutil
+    import tempfile
+    out, seen = [], set()
+    for repo in EMPTY_REPOS:
+        tmp = Path(tempfile.mkdtemp())
+        r = subprocess.run(["git", "clone", "-q", "--depth", "1",
+                            f"https://github.com/advokatplovdiv/{repo}.git", str(tmp / "r")])
+        if r.returncode != 0:
+            log(f"  {repo}: не се клонира - old_empty.txt не се прави сега")
+            shutil.rmtree(tmp, ignore_errors=True)
+            return False
+        n = 0
+        for f in sorted((tmp / "r" / "data").glob("*/*/*.jsonl.gz")):
+            try:
+                with gzip.open(f, "rt", encoding="utf-8") as fh:
+                    for line in fh:
+                        try:
+                            d = json.loads(line)
+                        except ValueError:
+                            continue
+                        if "f5_cspm" in (d.get("text") or "")[:300] and d.get("guid") not in seen:
+                            seen.add(d["guid"])
+                            out.append("\t".join([d.get("court", ""), d.get("act_date", ""), d.get("case_kind", ""),
+                                                  f"{d.get('case_no', '')}/{d.get('case_year', '')}", d["guid"]]))
+                            n += 1
+            except (OSError, EOFError) as e:
+                log(f"  {f.name}: {e}")
+        log(f"  {repo}: празни записани като текст {n}")
+        shutil.rmtree(tmp, ignore_errors=True)
+    (ROOT / "old_empty.txt").write_text("\n".join(out) + "\n", encoding="utf-8")
+    log(f"old_empty.txt: {len(out)} акта")
+    return True
+
+
+def empty_list():
+    """Всички празни актове: old_empty.txt + state/empty.txt на всяко хранилище. Ред: съд, дата, вид, дело, guid."""
+    lines = []
+    old = ROOT / "old_empty.txt"
+    if not old.exists() and os.environ.get("GITHUB_ACTIONS") and build_old_empty():
+        push_safe(["old_empty.txt"], f"dela.bg: списък на празните от ЕПЕП {RUN_ID}")
+    if old.exists():
+        lines += old.read_text(encoding="utf-8").splitlines()
+    for repo in EMPTY_REPOS:
+        try:
+            r = requests.get(RAW.format(repo), timeout=60)
+            if r.status_code == 200:
+                lines += r.text.splitlines()
+        except requests.RequestException as e:
+            log(f"  {repo}: empty.txt не се чете ({e})")
+    out, seen = [], set()
+    for ln in lines:
+        p = ln.split("\t")
+        if len(p) < 5 or p[4] in seen:
+            continue
+        seen.add(p[4])
+        out.append(p)
+    return out
+
+
+def run_fill():
+    """Сваля от dela.bg празните в ЕПЕП актове. Връща True, ако всички са минати."""
+    missing_f = STATE / "fill_missing.txt"
+    missing = set(missing_f.read_text().split()) if missing_f.exists() else set()
+    todo = []
+    for court, date, kind, case, guid in (p[:5] for p in empty_list()):
+        if court not in STORES:
+            STORES[court] = Store(court)
+        store = STORES[court]
+        if guid not in store.done and guid not in missing:
+            todo.append((court, date, kind, case, guid))
+    log(f"Празни за досваляне от dela.bg: {len(todo)}")
+    for i, (court, date, kind, case, guid) in enumerate(todo):
+        if time_left() < 300 or STOP:
+            return False
+        html = get(f"{BASE}/Acts/{guid}")
+        if html is None:
+            continue
+        parsed = parse_act(html) if html else None
+        if not parsed or not parsed[0]:
+            STATE.mkdir(exist_ok=True)
+            with open(missing_f, "a") as f:
+                f.write(guid + "\n")
+            continue
+        text, meta = parsed
+        no, _, year = case.partition("/")
+        rec = dict(act_date=date, case_kind=kind, case_no=no, case_year=year, guid=guid, **meta,
+                   court=court, source="dela.bg", fmt="dela", empty_in_epep=True, text=text,
+                   fetched=dt.date.today().isoformat())
+        STORES[court].add(rec)
+        if (i + 1) % 500 == 0:
+            log(f"  празни: {i + 1}/{len(todo)}")
+        if time.time() - LAST_COMMIT > COMMIT_EVERY:
+            commit(f"dela.bg: празни от ЕПЕП - междинно записване {RUN_ID}")
+    return True
+
+
 def main():
     global ST
     ST = load_state()
     log(f"dela.bg, пускане {RUN_ID}, пауза {PAUSE} сек, време {MAX_MINUTES} мин")
+    if run_fill() and STORES:
+        commit(f"dela.bg: празни от ЕПЕП {RUN_ID}")
     while ST["task"] < len(PLAN) and time_left() > 300 and not STOP:
         task = PLAN[ST["task"]]
         log(f"Задача {ST['task'] + 1}/{len(PLAN)}: {task['court']}")
