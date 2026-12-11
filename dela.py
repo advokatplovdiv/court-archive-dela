@@ -181,7 +181,11 @@ def parse_act(html):
         return None
     for t in art(["script", "style"]):
         t.decompose()
-    text = art.get_text("\n")
+    for br in art.find_all("br"):
+        br.replace_with("\n")
+    for t in art.find_all(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr", "table"]):
+        t.append("\n")
+    text = art.get_text("")
     text = re.sub(r"[ \t\xa0]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
     meta = {}
