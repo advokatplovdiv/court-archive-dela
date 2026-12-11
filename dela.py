@@ -385,6 +385,9 @@ def build_old_empty():
     return True
 
 
+FILL_FROM = dt.date(2021, 1, 1)   # празните от ЕПЕП се досвалят само от 2021 г. насам (Колио, 11.12)
+
+
 def empty_list():
     """Всички празни актове: old_empty.txt + state/empty.txt на всяко хранилище. Ред: съд, дата, вид, дело, guid."""
     lines = []
@@ -416,6 +419,9 @@ def run_fill():
     missing = set(missing_f.read_text().split()) if missing_f.exists() else set()
     todo = []
     for court, date, kind, case, guid in (p[:5] for p in empty_list()):
+        d = to_date(date)
+        if d and d < FILL_FROM:
+            continue
         if court not in STORES:
             STORES[court] = Store(court)
         store = STORES[court]
