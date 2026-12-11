@@ -32,6 +32,7 @@ jobs:
         run: pip install -q requests beautifulsoup4
       - name: Run
         env:
+          PAUSE: "2.0"
           MAX_MINUTES: ${{ github.event.inputs.minutes || '320' }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
