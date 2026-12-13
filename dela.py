@@ -314,6 +314,7 @@ def run_task(task):
     court = task["court"]
     store = STORES.setdefault(court, Store(court))
     before = dt.date.fromisoformat(task.get("before", "2020-01-01"))
+    after = dt.date.fromisoformat(task.get("after", "1900-01-01"))   # само актове от тази дата нататък
     years = task["case_years"]
     types = task.get("doc_types", list(DOC_TYPES))
     while ST["year_i"] < len(years):
@@ -334,7 +335,7 @@ def run_task(task):
                     continue
                 rows = parse_list(html)
                 new = [r for r in rows if r["guid"] not in store.done
-                       and (to_date(r["act_date"]) or before) < before]
+                       and after <= (to_date(r["act_date"]) or before) < before]
                 log(f"{court} дело {year} {DOC_TYPES.get(dtp, dtp)} стр. {ST['page']}: "
                     f"{len(rows)} реда, нови преди {before.year} г.: {len(new)}")
                 for r in new:
