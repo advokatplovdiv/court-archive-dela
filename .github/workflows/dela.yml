@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write     # за да пусне следващото пускане (верига)
 
 concurrency:
   group: dela
@@ -41,3 +42,13 @@ jobs:
           git config user.name "archive-bot"
           git config user.email "archive-bot@users.noreply.github.com"
           python dela.py
+      - name: Next run (верига)
+        # Ако има още задачи в plan.json, пуска следващото пускане веднага. Разписанието остава резерва.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if python -c "import json,sys; s=json.load(open(\"state/dela.json\")); p=json.load(open(\"plan.json\")); sys.exit(0 if s[\"task\"] < len(p) else 1)"; then
+            gh workflow run dela.yml --ref main && echo "пуснато следващото"
+          else
+            echo "всички задачи са готови - веригата спира"
+          fi
