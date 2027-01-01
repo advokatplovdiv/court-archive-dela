@@ -7,6 +7,9 @@ dela.FILL_FROM = dt.date(1990, 1, 1)
 import os
 LIST = os.environ.get("FILL_LIST", "extra/fill10.tsv")
 rows = [l.rstrip("\n").split("\t")[:5] for l in open(LIST, encoding="utf-8") if l.strip()]
+if LIST.endswith("not_yet.tsv"):
+    seen = set(); rows = [r for r in rows if not (r[4] in seen or seen.add(r[4]))]
+    open(LIST, "w").close()          # пак без текст - run_fill ги записва отново
 dela.empty_list = lambda: rows
 mf = dela.STATE / "fill_missing.txt"
 keep = mf.read_text() if mf.exists() else None

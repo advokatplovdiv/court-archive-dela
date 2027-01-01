@@ -186,6 +186,17 @@ def to_date(s):
         return None
 
 
+NOT_YET = "Съдържанието все още не е налично"   # dela.bg още няма текста (01.01.2027: не се записва като акт)
+
+
+def note_not_yet(court, r):
+    """Актът е в dela.bg, но без текст - в state/not_yet.tsv; пробва се пак всяка седмица (retry_not_yet.yml)."""
+    STATE.mkdir(exist_ok=True)
+    with open(STATE / "not_yet.tsv", "a", encoding="utf-8") as f:
+        f.write("\t".join([court, r.get("act_date", ""), r.get("case_kind", ""),
+                           f"{r.get('case_no', '')}/{r.get('case_year', '')}", r["guid"]]) + "\n")
+
+
 def parse_act(html):
     """Текстът на акта (article.external-content) и данните над него."""
     soup = BeautifulSoup(html, "html.parser")
@@ -301,6 +312,9 @@ def fetch_act(task, store, r):
         log(f"  {r['guid']}: няма текст на страницата")
         return True       # страницата е там, но без текст - не е отказ
     text, meta = parsed
+    if NOT_YET in text[:300]:
+        note_not_yet(task["court"], r)
+        return True
     rec = dict(r, **meta, court=task["court"], source="dela.bg", fmt="dela", text=text,
                fetched=dt.date.today().isoformat())
     store.add(rec)
@@ -448,6 +462,10 @@ def run_fill():
                 f.write(guid + "\n")
             continue
         text, meta = parsed
+        if NOT_YET in text[:300]:
+            no_, _, year_ = case.partition("/")
+            note_not_yet(court, dict(act_date=date, case_kind=kind, case_no=no_, case_year=year_, guid=guid))
+            continue
         no, _, year = case.partition("/")
         rec = dict(act_date=date, case_kind=kind, case_no=no, case_year=year, guid=guid, **meta,
                    court=court, source="dela.bg", fmt="dela", empty_in_epep=True, text=text,

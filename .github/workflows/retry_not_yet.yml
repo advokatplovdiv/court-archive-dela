@@ -1,0 +1,28 @@
+name: retry not yet available (dela.bg)
+# Актове, които dela.bg показва като "Съдържанието все още не е налично" (state/not_yet.tsv) - пробват се пак всяка седмица.
+on:
+  schedule:
+    - cron: "41 3 * * 1"
+  push:
+    paths: ["extra/retry_now.txt"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dela-fill
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install -q requests beautifulsoup4
+          git config user.name archive-bot; git config user.email archive-bot@users.noreply.github.com
+          [ -s state/not_yet.tsv ] || { echo "няма чакащи"; exit 0; }
+          FILL_LIST=state/not_yet.tsv MAX_MINUTES=320 python extra/fill_extra.py
+          git add extra state data || true
+          git commit -q -m "dela.bg: повторна проба на актове без текст" || true
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
