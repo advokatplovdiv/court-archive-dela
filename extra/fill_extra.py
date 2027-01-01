@@ -4,7 +4,9 @@ import sys, datetime as dt
 sys.path.insert(0, ".")
 import dela
 dela.FILL_FROM = dt.date(1990, 1, 1)
-rows = [l.rstrip("\n").split("\t") for l in open("extra/fill10.tsv", encoding="utf-8") if l.strip()]
+import os
+LIST = os.environ.get("FILL_LIST", "extra/fill10.tsv")
+rows = [l.rstrip("\n").split("\t")[:5] for l in open(LIST, encoding="utf-8") if l.strip()]
 dela.empty_list = lambda: rows
 mf = dela.STATE / "fill_missing.txt"
 keep = mf.read_text() if mf.exists() else None
@@ -17,5 +19,5 @@ for court, date, kind, case, guid in rows:
     got.append(f"{guid}\t{case}\t{date}\t" + ("свален" if st and guid in st.done else "няма в dela.bg"))
 new_missing = mf.read_text() if mf.exists() else ""
 mf.write_text((keep or "") + "".join(x + "\n" for x in new_missing.split() if keep is None or x not in keep))
-dela.commit("dela.bg: досваляне на 10 акта на АдмС Пловдив (01.01.2027)")
-open("extra/fill10_result.txt", "w", encoding="utf-8").write("\n".join(got) + "\n")
+dela.commit(f"dela.bg: досваляне по {LIST} (01.01.2027)")
+open(LIST.replace(".tsv", "_result.txt"), "w", encoding="utf-8").write("\n".join(got) + "\n")

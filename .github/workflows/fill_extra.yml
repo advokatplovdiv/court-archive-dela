@@ -1,21 +1,23 @@
 name: fill extra (one-off)
 on:
   push:
-    paths: ["extra/fill10.tsv"]
+    paths: ["extra/fill10.tsv", "extra/fill_list.tsv"]
 permissions:
   contents: write
 jobs:
   fill:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 2}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: |
           pip install -q requests beautifulsoup4
           git config user.name archive-bot; git config user.email archive-bot@users.noreply.github.com
-          MAX_MINUTES=20 python extra/fill_extra.py
-          git add extra/fill10_result.txt state data || true
+          if git diff --name-only HEAD~1 HEAD | grep -q fill_list.tsv; then export FILL_LIST=extra/fill_list.tsv; fi
+          MAX_MINUTES=320 python extra/fill_extra.py
+          git add extra state data || true
           git commit -q -m "досваляне 10 акта: резултат" || true
           for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
